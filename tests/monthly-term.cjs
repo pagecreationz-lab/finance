@@ -19,18 +19,27 @@ const RealDate=Date;global.Date=class extends RealDate{constructor(...args){supe
  assert.deepEqual(upfrontTerms('2026-01-31','monthly','2026-02-10').dates,['2026-02-10']);
  assert.throws(()=>upfrontTerms('2026-01-31','monthly','2026-01-31'));assert.throws(()=>upfrontTerms('2026-01-31','monthly',''));
  assert.equal(upfrontTerms('2026-01-31','daily').dates.length,100);assert.equal(upfrontTerms('2026-01-31','weekly').dates.length,10);assert.equal(upfrontTerms('2026-01-31','yearly').dates.length,12);
- const form={action:'create_loan',loan_number:'MONTH-ADMIN',customer_id:'customer-arjun',principal:10000,interest_rate:10,interest_type:'fixed',repayment_frequency:'monthly',given_date:'2026-08-23',end_date:'2026-12-08',security_type:'asset'};
+ const form={action:'create_loan',loan_number:'MONTH-ADMIN',customer_id:'customer-arjun',principal:10000,interest_rate:10,interest_type:'fixed',repayment_frequency:'monthly',given_date:'2026-08-23',next_due_date:'2026-09-12',end_date:'2026-12-08',security_type:'asset'};
  let r=await call(form);assert.equal(r.status,200,await r.text());
- let loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-ADMIN');assert.equal(loan.end_date,'2026-12-08');assert.equal(loan.repayment_frequency,'monthly');assert.equal(loan.interest_amount,1000);assert.equal(loan.balance,10000);assert.equal(upfrontCalculation(loan).installment_count,4);
+ let loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-ADMIN');assert.equal(loan.end_date,'2026-12-08');assert.equal(loan.repayment_frequency,'monthly');assert.equal(loan.interest_amount,1000);assert.equal(loan.balance,11000);assert.equal(loan.first_due_date,'2026-09-12');assert.equal(require('../lib/loan-calculation.ts').loanCalculation(loan).installment_count,4);
  const pay=amount=>call({action:'create_collection',loan_id:loan.id,amount,method:'Cash'},agent);
- assert.equal((await pay(2500)).status,400);assert.equal((await pay(7500)).status,200);
- loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-ADMIN');assert.equal(loan.balance,2500);assert.equal(loan.next_due_date,'2026-12-08');
- r=await call({...form,loan_number:'BAD',end_date:''});assert.equal(r.status,400);
+ assert.equal((await pay(11001)).status,400);assert.equal((await pay(8345)).status,200);
+ loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-ADMIN');assert.equal(loan.balance,2655);assert.equal(loan.next_due_date,'2026-12-08');
+ r=await call({...form,loan_number:'BAD',end_date:'2026-09-01'});assert.equal(r.status,400);
  await store.mutateLocalStore(d=>d.users.push({...manager,phone:'123',email:null,assigned_agent_id:null,created_at:1}));
- const proposed={...form,action:'submit',id:crypto.randomUUID(),loan_number:'MONTH-AGENT'};
+ const proposed={...form,action:'submit',id:crypto.randomUUID(),loan_number:'MONTH-AGENT',end_date:''};
  r=await call(proposed,agent,approvals);assert.equal(r.status,200,await r.text());
  r=await call({action:'approve',id:proposed.id},manager,approvals);assert.equal(r.status,200,await r.text());
- loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-AGENT');assert.equal(loan.end_date,form.end_date);assert.equal(loan.interest_amount,1000);assert.equal(upfrontCalculation(loan).installment_count,4);
- const closed={...loan,status:'closed',balance:0};assert.throws(()=>refreshUpfrontLoan({...closed,end_date:'2027-01-01'},closed),/Settled/);
- console.log('PASS: custom monthly terms, full-term upfront interest, leap/month ends, partial final period, admin creation, agent approval, catch-up amounts, unchanged daily/weekly/legacy yearly.');
+ loan=(await store.readLocalStore()).loans.find(l=>l.id==='MONTH-AGENT');assert.equal(loan.end_date,null);assert.equal(loan.interest_amount,1000);assert.equal(loan.balance,11000);assert.equal((await pay(500)).status,200);assert.equal((await store.readLocalStore()).loans.find(l=>l.id===loan.id).balance,10500);
+ for(const years of [1,2,3]){
+   const id='FIXED-'+years;
+   const response=await call({...form,loan_number:id,principal:100000,given_date:'2026-12-28',next_due_date:'2027-01-11',end_date:(2026+years)+'-12-28'});
+   assert.equal(response.status,200,await response.text());
+   const fixed=(await store.readLocalStore()).loans.find(l=>l.id===id);
+   assert.equal(fixed.balance,110000);assert.equal(fixed.first_due_date,'2027-01-11');
+   assert.equal((await call({action:'create_collection',loan_id:id,amount:20000,method:'Cash'})).status,200);
+   assert.equal((await store.readLocalStore()).loans.find(l=>l.id===id).balance,90000);
+ }
+ const closed={...loan,status:'closed',balance:0};assert.throws(()=>require('../lib/loan-calculation.ts').refreshFlatLoan({...closed,end_date:'2027-01-01'},closed),/Closed/);
+ console.log('PASS: custom monthly terms, one-time added interest, leap/month ends, partial final period, admin creation, agent approval, catch-up amounts, unchanged daily/weekly/legacy yearly.');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{global.Date=RealDate;fs.rmSync(temp,{recursive:true,force:true})});

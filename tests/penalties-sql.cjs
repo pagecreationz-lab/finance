@@ -139,4 +139,30 @@ const {PGlite}=require(process.argv[2]),fs=require('node:fs'),path=require('node
  monthly=(await db.query("select * from loans where id='MONTHLY-REQUEST'")).rows[0];assert.equal(monthly.repayment_frequency,'monthly');assert.equal(date(monthly.end_date),'2026-05-15');assert.equal(Number(monthly.interest_amount),1000);
  await db.exec('reset role;set role anon');await assert.rejects(db.query("select rmv_loan_dates('2026-01-31','monthly','2026-05-15')"));
  console.log('PASS: SQL monthly terms, unchanged existing rows, idempotence, full-term interest, catch-up payment, agent approval and restricted grants.');
+ await db.exec('reset role');
+ const manualSQL=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261228070704_monthly_fixed_manual.sql'),'utf8');
+ await db.exec(manualSQL);await db.exec(manualSQL);await db.exec('set role service_role');
+ const manual={...monthlyRequest,id:crypto.randomUUID(),loan_number:'MANUAL-M',principal:100000,next_due_date:'2026-03-11',end_date:null};
+ await call(manual);await call({action:'approve',id:manual.id},'manager','manager');
+ const getManual=async()=> (await db.query("select *,rmv_due_through_today(l) due from loans l where id='MANUAL-M'")).rows[0];
+ assert.equal(Number((await getManual()).balance),110000);assert.equal(date((await getManual()).first_due_date),'2026-03-11');
+ await receipt('MANUAL-M',12345);assert.equal(Number((await getManual()).balance),97655);
+ await assert.rejects(receipt('MANUAL-M',97656));await receipt('MANUAL-M',97655);assert.equal((await getManual()).status,'closed');
+ console.log('PASS: monthly manual SQL approval, partial receipt and payoff');
+ await db.exec('reset role');
+ const flexibleSQL=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261228071818_manual_daily_weekly_collections.sql'),'utf8');
+ await db.exec(flexibleSQL);await db.exec(flexibleSQL);
+ await db.exec("set role service_role;update role_permissions set policy=jsonb_set(policy,'{manager}',policy->'manager'||jsonb_build_array('create_collection'))");
+ const record=(id,amount,extra,role='agent',expected=0)=>db.query('select rmv_manual_collection($1::jsonb,$2,$3,$4::jsonb)',[JSON.stringify({id:crypto.randomUUID(),loan_id:id,amount,manual_penalty:extra,expected_approved:expected,method:'Cash',collected_at:1}),role,role,JSON.stringify({id:crypto.randomUUID()})]);
+ for(const basis of ['daily','weekly']){
+  const id='FLEX-'+basis;
+  await db.query("insert into loans(id,customer_id,principal,balance,interest_type,interest_rate,repayment_frequency,given_date,next_due_date,security_type,status) values($1,'customer',100000,100000,'fixed',10,$2,current_date,current_date,'asset','active')",[id,basis]);
+  await record(id,500,0);await record(id,2050,50,'manager');
+  const info=(await db.query("select balance,interest_amount,(select sum(penalty_amount) from collections where loan_id=$1) penalties from loans where id=$1",[id])).rows[0];
+  assert.deepEqual([+info.balance,+info.interest_amount,+info.penalties],[97500,10000,50]);
+  await assert.rejects(record(id,100,1.5));await assert.rejects(record(id,100,-1));await assert.rejects(record(id,97501,0));await assert.rejects(record(id,500,0,'agent',5));
+  await record(id,97525,25,'admin');await assert.rejects(record(id,10,0));
+ }
+ await assert.rejects(record('MONTHLY-REQUEST',500,20));
+ console.log('PASS: manual daily and weekly receipts, penalties, all roles, early payoff and monthly isolation');
  }finally{await db.close()}})().catch(e=>{console.error(e);process.exitCode=1});

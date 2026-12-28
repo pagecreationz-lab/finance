@@ -1,7 +1,13 @@
 import {validDate} from './collection-records';
 import {UPFRONT_MODEL,isUpfrontModel,upfrontCalculation,refreshUpfrontLoan} from './upfront-loan';
-export type CalculatedLoan={principal:number;balance:number;interest_rate:number;interest_type:string;repayment_frequency:string;given_date:string;end_date?:string|null;next_due_date:string;status:string;interest_model?:string|null;interest_amount?:number|null;first_due_date?:string|null};
+export type CalculatedLoan={manual_monthly?:boolean;principal:number;balance:number;interest_rate:number;interest_type:string;repayment_frequency:string;given_date:string;end_date?:string|null;next_due_date:string;status:string;interest_model?:string|null;interest_amount?:number|null;first_due_date?:string|null};
 export const FLAT_MODEL='flat_term_v1';
+export function monthlyTerms(start:string,due:string,end?:string|null){
+ if(!validDate(start)||start<'1900-01-01'||!validDate(due)||due<start)throw new Error('Select a first due date on or after the given date.');
+ if(end&&(!validDate(end)||end<due))throw new Error('End date must be on or after the first due date.');
+ installmentDates(due,end||due,'monthly');
+ return {repayment_frequency:'monthly',first_due_date:due,end_date:end||null,manual_monthly:true};
+}
 export function flatInterest(principal:number,rate:number){
  if(!Number.isSafeInteger(principal)||principal<=0||!Number.isFinite(rate)||rate<0||rate>10000||Math.abs(rate*10000-Math.round(rate*10000))>0.000001)throw new Error('Use a positive whole-rupee principal and a term interest rate from 0 to 10,000 with at most four decimal places.');
  const amount=Number((BigInt(principal)*BigInt(Math.round(rate*10000))+BigInt(500000))/BigInt(1000000));
@@ -31,7 +37,7 @@ export function loanCalculation(loan:CalculatedLoan,today=new Intl.DateTimeForma
  const interest=flatInterest(Number(loan.principal),Number(loan.interest_rate)),total=Number(loan.principal)+interest;
  const first=loan.first_due_date||loan.next_due_date||defaultFirstDue(loan.given_date,String(loan.end_date),loan.repayment_frequency);
  if(!validDate(loan.given_date)||first<loan.given_date)throw new Error('First due date must be on or after the start date.');
- const dates=installmentDates(first,String(loan.end_date),loan.repayment_frequency),count=dates.length,base=Math.floor(total/count),extra=total%count;
+ const dates=installmentDates(first,String(loan.end_date||(loan.manual_monthly?first:"")),loan.repayment_frequency),count=dates.length,base=Math.floor(total/count),extra=total%count;
  const paid=Math.max(0,total-Number(loan.balance));let cumulative=0;
  const schedule=dates.map((date,i)=>{const amount=base+(i<extra?1:0),applied=Math.min(amount,Math.max(0,paid-cumulative));cumulative+=amount;return {date,amount,paid:applied,due:amount-applied};});
  const next=schedule.find(r=>r.due>0),settled=['closed','foreclosed'].includes(loan.status)||loan.balance===0;
@@ -40,9 +46,9 @@ export function loanCalculation(loan:CalculatedLoan,today=new Intl.DateTimeForma
 // Adds interest once to an existing principal-only balance; never rewrites receipts.
 export function initializeFlatLoan<T extends CalculatedLoan>(loan:T):T{
  if(loan.interest_model===FLAT_MODEL)return loan;
- if(loan.interest_model==='legacy'||loan.interest_type!=='fixed'||['closed','foreclosed'].includes(loan.status)||!validDate(loan.end_date)||!validDate(loan.given_date)||loan.balance>loan.principal||loan.balance<0){loan.interest_model='legacy';return loan;}
+ if(loan.interest_model==='legacy'||loan.interest_type!=='fixed'||['closed','foreclosed'].includes(loan.status)||(!loan.manual_monthly&&!validDate(loan.end_date))||!validDate(loan.given_date)||loan.balance>loan.principal||loan.balance<0){loan.interest_model='legacy';return loan;}
  const interest=flatInterest(loan.principal,loan.interest_rate);
- const first=loan.first_due_date||loan.next_due_date||defaultFirstDue(loan.given_date,loan.end_date,loan.repayment_frequency);
+ const first=loan.first_due_date||loan.next_due_date||defaultFirstDue(loan.given_date,String(loan.end_date),loan.repayment_frequency);
  loanCalculation({...loan,first_due_date:first,balance:loan.balance+interest});
  loan.first_due_date=first;loan.interest_amount=interest;loan.interest_model=FLAT_MODEL;loan.balance+=interest;
  refreshFlatLoan(loan);return loan;
@@ -60,7 +66,7 @@ export function refreshFlatLoan(loan:CalculatedLoan,previous?:CalculatedLoan){
  if(loan.balance>loan.principal+interest)throw new Error('Balance cannot exceed total repayable.');
  if(loan.status==='foreclosed')return;
  const calc=loanCalculation({...loan,status:loan.balance===0?'closed':'active'});
- loan.next_due_date=calc.next_payment_date||String(loan.end_date);
+ loan.next_due_date=calc.next_payment_date||loan.end_date||loan.first_due_date||loan.next_due_date;
  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  loan.status=loan.balance===0?'closed':loan.next_due_date<today?'overdue':'active';
 }

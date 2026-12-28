@@ -1,4 +1,6 @@
 'use client';
+import {displayTime} from '@/lib/display-date';
+
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -659,7 +661,7 @@ export function ReminderPanel({
                   {data.events.map((row) => (
                     <tr className="border-t" key={row.id}>
                       <td className="p-3">
-                        {new Date(row.created_at).toLocaleString()}
+                        {displayTime(new Date(row.created_at))}
                       </td>
                       <td className="p-3">
                         {row.loan_id}

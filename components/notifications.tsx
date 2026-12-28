@@ -1,4 +1,6 @@
 'use client';
+import {displayDate,displayTime} from '@/lib/display-date';
+
 import { useEffect, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -23,12 +25,12 @@ export function Notifications({userId,role,autoOpen=false,navigate}:{userId:stri
         const due:Notice[]=(data.loans as Loan[]).filter(l=>!['closed','foreclosed'].includes(l.status)&&l.balance>0&&l.next_due_date&&l.next_due_date<=today).sort((a,b)=>a.next_due_date.localeCompare(b.next_due_date)).map(l=>({
           id:'due:'+l.id+':'+l.next_due_date+':'+(l.next_due_date<today?'overdue':'today')+':'+l.balance,
           title:(l.next_due_date<today?'Overdue loan':'Loan due today')+' · '+l.customer_name,
-          detail:(role==='agent'?'':l.id+' · ')+'Due '+l.next_due_date+' · Outstanding '+money(l.balance),
+          detail:(role==='agent'?'':l.id+' · ')+'Due '+displayDate(l.next_due_date)+' · Outstanding '+money(l.balance),
           target:(role==='admin'||role==='manager')?'Loans':role==='agent'?'Assigned customers':'My loan'
         }));
         const receipts:Notice[]=(data.collections as Receipt[]).filter(r=>r.collected_at*1000>=Date.now()-7*86400000).sort((a,b)=>b.collected_at-a.collected_at).map(r=>({
           id:'receipt:'+r.id+':'+r.amount,title:'Payment recorded · '+r.customer_name,
-          detail:r.id+' · '+money(r.amount)+' · '+new Date(r.collected_at*1000).toLocaleDateString('en-IN'),
+          detail:r.id+' · '+money(r.amount)+' · '+displayDate(new Date(r.collected_at*1000)),
           target:role==='customer'?'Repayments':'Collections'
         }));
         const approvals:Notice[]=[];const failures:string[]=[];
@@ -43,7 +45,7 @@ export function Notifications({userId,role,autoOpen=false,navigate}:{userId:stri
               for(const row of d.requests){
                 if(!['pending','approved','rejected'].includes(row.status))continue;
                 approvals.push({id:kind+':'+row.id+':'+row.status,title:(kind==='loan'?'Loan':'Customer')+' request · '+row.status,
-                  detail:'Submitted '+new Date(row.created_at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+(row.reviewed_at?' · Reviewed '+new Date(row.reviewed_at*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):' · Awaiting Admin Manager approval'),
+                  detail:'Submitted '+displayTime(new Date(row.created_at*1000))+(row.reviewed_at?' · Reviewed '+displayTime(new Date(row.reviewed_at*1000)):' · Awaiting Admin Manager approval'),
                   target:kind==='loan'?'Customer/Loans':'Assigned customers'});
               }
               more=d.hasMore;page++;if(!active||version!==current)return;

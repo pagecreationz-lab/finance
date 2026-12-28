@@ -2,22 +2,23 @@ import type {LocalFinanceData} from './local-data-store';
 import type {AppSession} from './auth';
 import {createAuditLog} from './audit-log';
 import {validDate} from './collection-records';
-import {flatInterest,installmentDates} from './loan-calculation';
+import {flatInterest,monthlyTerms} from './loan-calculation';
 import {upfrontInterest,upfrontTerms} from './upfront-loan';
 import {customerInput} from './customer-requests';
 import {loanNumber} from './loan-number';
-export type LoanInput={loan_number?:string|null;new_customer?:ReturnType<typeof customerInput>|null;customer_id:string;principal:number;interest_type:string;interest_rate:number;repayment_frequency:string;given_date:string;next_due_date:string;end_date:string;security_type:string;remarks:string|null};
+export type LoanInput={manual_monthly?:boolean;loan_number?:string|null;new_customer?:ReturnType<typeof customerInput>|null;customer_id:string;principal:number;interest_type:string;interest_rate:number;repayment_frequency:string;given_date:string;next_due_date:string;end_date:string|null;security_type:string;remarks:string|null};
 export type LoanRequest=LoanInput&{id:string;agent_id:string;agent_name:string;customer_name:string;status:'pending'|'approved'|'rejected';created_at:number;loan_id:string|null;reviewed_by:string|null;reviewed_at:number|null;review_reason:string|null};
 export function loanInput(body:Record<string,unknown>):LoanInput{
  const customer_id=String(body.customer_id||''),principal=Number(body.principal),interest_rate=Number(body.interest_rate),interest_type=String(body.interest_type||'fixed'),repayment_frequency=String(body.repayment_frequency||''),security_type=String(body.security_type||'asset'),remarks=String(body.remarks||'').trim();
  const given_date=String(body.given_date||'');
- const terms=upfrontTerms(given_date,repayment_frequency,String(body.end_date||'')),next_due_date=terms.first_due_date,end_date=terms.end_date;
+ const manual=repayment_frequency==="monthly"&&body.action==="submit"||body.manual_monthly===true&&repayment_frequency==="monthly";
+ const terms=manual?monthlyTerms(given_date,String(body.next_due_date||""),String(body.end_date||"")):upfrontTerms(given_date,repayment_frequency,String(body.end_date||'')),next_due_date=terms.first_due_date,end_date=terms.end_date;
  const new_customer=body.new_customer?customerInput(body.new_customer as Record<string,unknown>):null;
  if((!customer_id&&!new_customer)||(customer_id&&new_customer)||customer_id.length>100||!Number.isSafeInteger(principal)||principal<=0||body.interest_rate===undefined||body.interest_rate===null||body.interest_rate===''||!Number.isFinite(interest_rate)||interest_rate<0||!['fixed','floating'].includes(interest_type)||!['daily','weekly','monthly','yearly'].includes(repayment_frequency)||!['asset','surety'].includes(security_type)||remarks.length>2000)throw new Error('Enter a valid customer, whole-rupee loan amount, interest rate, return basis and security type.');
- if(!validDate(given_date)||!validDate(next_due_date)||!validDate(end_date)||given_date<'1900-01-01'||end_date<given_date||next_due_date<given_date||next_due_date>end_date)throw new Error('Valid start, due and end dates are required; due date must fall between start and end.');
+ if(!manual&&(!validDate(given_date)||!validDate(next_due_date)||!validDate(end_date)||given_date<'1900-01-01'||end_date<given_date||next_due_date<given_date||next_due_date>end_date))throw new Error('Valid start, due and end dates are required; due date must fall between start and end.');
  if(interest_type!=='fixed')throw new Error('New loans use flat interest on original principal for the entire term.');
- upfrontInterest(principal,interest_rate);
- return {customer_id,principal,interest_type,interest_rate,repayment_frequency:terms.repayment_frequency,given_date,next_due_date,end_date,security_type,remarks:remarks||null,...(body.loan_number?{loan_number:loanNumber(body.loan_number)}:{}),...(new_customer?{new_customer}:{})};
+ (manual?flatInterest:upfrontInterest)(principal,interest_rate);
+ return {...(manual?{manual_monthly:true}:{}),customer_id,principal,interest_type,interest_rate,repayment_frequency:terms.repayment_frequency,given_date,next_due_date,end_date,security_type,remarks:remarks||null,...(body.loan_number?{loan_number:loanNumber(body.loan_number)}:{}),...(new_customer?{new_customer}:{})};
 }
 export function loanRequestSummary(r:LoanRequest){return {id:r.id,status:r.status,created_at:r.created_at,reviewed_at:r.reviewed_at};}
 export function mutateLoanRequest(data:LocalFinanceData,body:Record<string,unknown>,session:AppSession){

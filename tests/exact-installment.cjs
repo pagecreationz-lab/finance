@@ -17,11 +17,18 @@ const request=body=>new Request('http://localhost/api/auth/login',{method:'POST'
   const id='EXACT-'+basis.toUpperCase();
   const response=await call({action:'create_loan',loan_number:id,customer_id:customer.id,principal:10000,interest_type:'fixed',interest_rate:10,repayment_frequency:basis,given_date:'2026-10-08'});assert.equal(response.status,200,await response.text());
   const pay=amount=>call({action:'create_collection',loan_id:id,amount,method:'Cash'},agent);
+  if(basis!=='yearly'){
+   for(const invalid of [0,-1,0.5,10001])assert.equal((await pay(invalid)).status,400);
+   assert.equal((await pay(500)).status,200);assert.equal((await pay(2000)).status,200);
+   assert.equal((await store.readLocalStore()).loans.find(l=>l.id===id).balance,7500);
+   assert.equal((await pay(7500)).status,200);assert.equal((await pay(1)).status,400);
+   continue;
+  }
   const amount=require('../lib/loan-calculation.ts').dueThroughToday((await store.readLocalStore()).loans.find(l=>l.id===id));
   assert.equal((await pay(amount-1)).status,400);assert.equal((await pay(amount+1)).status,400);
   assert.equal((await store.readLocalStore()).loans.find(l=>l.id===id).balance,10000);
   assert.equal((await pay(amount)).status,200);
   assert.equal((await store.readLocalStore()).loans.find(l=>l.id===id).balance,10000-amount);
  }
- console.log('PASS: local agent API rejects under/overpayments and accepts exact daily/weekly/monthly installments.');
+ console.log('PASS: local agent API accepts partial and early daily/weekly payments and retains historical yearly rules.');
 })().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{fs.rmSync(temp,{recursive:true,force:true})});

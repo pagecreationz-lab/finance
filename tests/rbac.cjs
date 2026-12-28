@@ -16,6 +16,17 @@ const request=body=>new Request('http://localhost/api/auth/login',{method:'POST'
  assert.equal((await control({action:'policy',policy:defaultPolicy},agent)).status,403);
  assert.equal((await control({action:'create_manager',name:'Manager',username:'manager1',password:'test-password-123'})).status,200);
  let data=await store.readLocalStore(),m=data.users.find(u=>u.username==='manager1'),manager={id:m.id,name:m.name,role:'manager'};
+ process.env.FUNDFLOW_CUSTOMER_LOGIN_ENABLED='true';
+ const logs=require('../app/api/logs/route.ts'),activity=require('../app/api/activity/route.ts');
+ const signed=(actor,body)=>{const req=request(body);req.headers.set('cookie',auth.createSessionCookie(actor,new Request('http://localhost')).split(';')[0]);return req};
+ for(const actor of [manager,agent,{id:'customer-arjun',name:'Arjun',role:'customer'}]){
+  assert.equal((await logs.GET(signed(actor,{}))).status,403);
+  assert.equal((await activity.POST(signed(actor,{activity:'Opened page',password:'private-field'}))).status,200);
+ }
+ delete process.env.FUNDFLOW_CUSTOMER_LOGIN_ENABLED;
+ const audit=await (await logs.GET(signed(admin,{}))).json();
+ for(const role of ['manager','agent','customer'])assert.ok(audit.logs.some(l=>l.actor_role===role&&l.metadata.activity==='Opened page'));
+ assert.ok(!JSON.stringify(audit).includes('private-field'));
  assert.equal((await login.POST(request({username:'manager1',password:'test-password-123'}))).status,200);
  assert.equal((await call({action:'create_customer',name:'Manager customer',phone:'1234567890',occupation:'Shopkeeper'},manager)).status,200);
  assert.equal((await call({action:'create_agent',name:'Agent Test',phone:'1234567890',username:'agenttest',password:'longpassword'},manager)).status,200);

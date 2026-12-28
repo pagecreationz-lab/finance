@@ -7,9 +7,9 @@ assert.equal(agentLoanStatus({...loan,next_due_date:'2026-10-08'},today).classNa
 assert.equal(agentLoanStatus({...loan,balance:0,status:'closed'},today).className,'status-green');
 assert.equal(agentLoanStatus({...loan,balance:0,status:'closed'},today).collectable,false);
 assert.equal(agentLoanStatus({...loan,balance:0,status:'foreclosed'},today).label,'Foreclosed');
-assert.equal(agentLoanStatus({...loan,next_due_date:'2026-10-10'},today).label,'Upcoming · 10 Oct 2026');
-assert.equal(agentLoanStatus(loan,today).label,'Due today · 09 Oct 2026');
-assert.equal(agentLoanStatus({...loan,next_payment_date:'2026-06-13'},today).label,'Overdue since · 13 Jun 2026');
+assert.equal(agentLoanStatus({...loan,next_due_date:'2026-10-10'},today).label,'Upcoming · 10-10-26');
+assert.equal(agentLoanStatus(loan,today).label,'Due today · 09-10-26');
+assert.equal(agentLoanStatus({...loan,next_payment_date:'2026-06-13'},today).label,'Overdue since · 13-06-26');
 assert.equal(agentLoanStatus({...loan,next_payment_date:null},today).collectable,false);
 assert.equal(agentLoanStatus({...loan,next_due_date:''},today).collectable,false);
 console.log('PASS: due orange, overdue red, fully paid green, partial payment not paid, foreclosure distinct.');

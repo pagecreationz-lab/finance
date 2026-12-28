@@ -55,7 +55,7 @@ export function createAuditLog(session:AppSession,action:AuditAction,body:Record
 }
 const localRequest=(request:Request)=>['localhost','127.0.0.1','::1'].includes(new URL(request.url).hostname);
 export async function appendAuditLog(request:Request,session:AppSession,action:AuditAction,body:Record<string,unknown>){
-  if(session.role==='customer')return;
+
   const record=createAuditLog(session,action,body);
   if(!hasSupabaseConfig()&&(process.env.NODE_ENV!=='production'||localRequest(request))){await mutateLocalStore(data=>{data.audit_logs.unshift(record)});return}
   const result=await getSupabaseAdmin().from('audit_logs').insert(record);if(result.error)throw new Error(result.error.message);
